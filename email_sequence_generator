@@ -1,0 +1,217 @@
+import os
+from openpyxl import load_workbook
+from docx import Document
+from docx.shared import Pt, Cm, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+
+EXCEL_PATH = r"D:\Projects\polza-outreach-test\companies_personalized.xlsx"
+OUTPUT_PATH = r"D:\Projects\polza-outreach-test\polza_email_sequence_task3.docx"
+
+
+def set_cell_bg(cell, color):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:fill"), color)
+    tc_pr.append(shd)
+
+
+def set_cell_text(cell, text, bold=False, size=10):
+    cell.text = ""
+    p = cell.paragraphs[0]
+    run = p.add_run(str(text))
+    run.bold = bold
+    run.font.size = Pt(size)
+    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+
+
+def is_valid_lpr(name):
+    if not name:
+        return False
+
+    bad = [
+        "не найден",
+        "требует",
+        "найдено упоминание",
+        "ручной проверки",
+        "лпр"
+    ]
+
+    name_lower = str(name).lower()
+    return not any(word in name_lower for word in bad)
+
+
+def make_email_1(company, lpr, position, personalization):
+    return f"""Тема: {company} — идея для роста B2B-лидов
+
+Здравствуйте, {lpr}.
+
+Изучил {company}: {personalization}
+
+Мы в Polza Agency помогаем B2B-компаниям находить релевантных клиентов и выстраивать аккуратный outbound без массового спама.
+
+Могу прислать 2–3 идеи, как можно усилить лидогенерацию именно для вашего направления?"""
+
+
+def make_email_2(company, lpr, personalization):
+    return f"""Тема: Коротко продолжу про {company}
+
+Здравствуйте, {lpr}.
+
+Вернусь к прошлому письму. Судя по открытым данным, для {company} важны качественные заявки и понятная коммуникация с целевой аудиторией.
+
+{personalization}
+
+Мы можем подготовить небольшой список потенциальных B2B-клиентов и показать, как бы выглядела первая персонализированная цепочка касаний.
+
+Будет удобно, если отправлю пример?"""
+
+
+def make_email_3(company, lpr):
+    return f"""Тема: Последнее касание по {company}
+
+Здравствуйте, {lpr}.
+
+Не хочу отвлекать лишний раз, поэтому коротко.
+
+Если сейчас для {company} актуальны новые B2B-лиды, мы можем помочь с поиском ЛПР, подготовкой персонализации и запуском аккуратной цепочки писем.
+
+Если тема не в приоритете — просто скажите, и я больше не буду писать."""
+
+
+def main():
+    if not os.path.exists(EXCEL_PATH):
+        print("Не найден Excel-файл:", EXCEL_PATH)
+        return
+
+    wb = load_workbook(EXCEL_PATH)
+    ws = wb.active
+
+    doc = Document()
+
+    section = doc.sections[0]
+    section.top_margin = Cm(1.5)
+    section.bottom_margin = Cm(1.5)
+    section.left_margin = Cm(1.7)
+    section.right_margin = Cm(1.7)
+
+    title = doc.add_paragraph()
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = title.add_run("Задача 3. Цепочка писем")
+    run.bold = True
+    run.font.size = Pt(18)
+
+    subtitle = doc.add_paragraph()
+    subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = subtitle.add_run("Цепочка из 3 писем от имени Polza Agency")
+    run.font.size = Pt(11)
+    run.font.color.rgb = RGBColor(90, 90, 90)
+
+    doc.add_paragraph()
+
+    used_rows = []
+
+    for row in range(2, ws.max_row + 1):
+        company = ws.cell(row=row, column=1).value
+        site = ws.cell(row=row, column=2).value
+        lpr = ws.cell(row=row, column=3).value
+        position = ws.cell(row=row, column=4).value
+        email = ws.cell(row=row, column=5).value
+        source = ws.cell(row=row, column=6).value
+        personalization = ws.cell(row=row, column=7).value
+
+        if not company:
+            continue
+
+        company_lower = str(company).lower()
+
+        keep_company = (
+            company_lower in ["amocrm", "calltouch"]
+            or is_valid_lpr(lpr)
+        )
+
+        if keep_company:
+            used_rows.append({
+                "company": company,
+                "site": site,
+                "lpr": lpr if is_valid_lpr(lpr) else "коллеги",
+                "position": position or "ЛПР",
+                "email": email or "",
+                "source": source or site or "",
+                "personalization": personalization or ""
+            })
+
+    if not used_rows:
+        print("Подходящих строк не найдено.")
+        return
+
+    for idx, item in enumerate(used_rows, start=1):
+        heading = doc.add_paragraph()
+        run = heading.add_run(f"{idx}. {item['company']}")
+        run.bold = True
+        run.font.size = Pt(14)
+
+        info_table = doc.add_table(rows=5, cols=2)
+        info_table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        info_table.style = "Table Grid"
+
+        info = [
+            ("Сайт", item["site"]),
+            ("ЛПР", item["lpr"]),
+            ("Должность", item["position"]),
+            ("Email / контакт", item["email"]),
+            ("Источник", item["source"]),
+        ]
+
+        for r, (key, value) in enumerate(info):
+            set_cell_bg(info_table.cell(r, 0), "EAF2F8")
+            set_cell_text(info_table.cell(r, 0), key, bold=True)
+            set_cell_text(info_table.cell(r, 1), value)
+
+        doc.add_paragraph()
+
+        emails = [
+            ("Письмо 1 — холодное знакомство", make_email_1(
+                item["company"],
+                item["lpr"],
+                item["position"],
+                item["personalization"]
+            )),
+            ("Письмо 2 — follow-up через 3 дня", make_email_2(
+                item["company"],
+                item["lpr"],
+                item["personalization"]
+            )),
+            ("Письмо 3 — финальный follow-up через 5 дней", make_email_3(
+                item["company"],
+                item["lpr"]
+            )),
+        ]
+
+        for email_title, email_text in emails:
+            p = doc.add_paragraph()
+            run = p.add_run(email_title)
+            run.bold = True
+            run.font.size = Pt(12)
+            run.font.color.rgb = RGBColor(31, 78, 121)
+
+            box = doc.add_table(rows=1, cols=1)
+            box.style = "Table Grid"
+            cell = box.cell(0, 0)
+            set_cell_bg(cell, "F7F7F7")
+            set_cell_text(cell, email_text, size=10)
+
+            doc.add_paragraph()
+
+        if idx != len(used_rows):
+            doc.add_page_break()
+
+    doc.save(OUTPUT_PATH)
+    print("Документ создан:", OUTPUT_PATH)
+
+
+if __name__ == "__main__":
+    main()
